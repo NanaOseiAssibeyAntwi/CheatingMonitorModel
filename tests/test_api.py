@@ -72,6 +72,11 @@ class ApiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.client = TestClient(app)
 
+    def tearDown(self):
+        debug_path = AnalysisService.DEBUG_FRAME_PATH
+        if debug_path.exists():
+            debug_path.unlink()
+
     def test_root_and_health(self):
         root_response = self.client.get("/")
         self.assertEqual(root_response.status_code, 200)
@@ -163,25 +168,79 @@ class ApiTests(unittest.TestCase):
         except RuntimeError as exc:
             self.skipTest(str(exc))
 
+        debug_path = AnalysisService.DEBUG_FRAME_PATH
+        if debug_path.exists():
+            debug_path.unlink()
+
+        try:
+            response = self.client.post(
+                "/api/v1/analyze/video",
+                files={"video": ("sample.avi", video_bytes, "video/x-msvideo")},
+                data={
+                    "sample_every_n_frames": "1",
+                    "max_frames": "4",
+                    "include_frame_results": "true",
+                    "camera_mirrored": "false",
+                    "force_rotate": "none",
+                    "save_debug_frame": "true",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            body = response.json()
+            self.assertEqual(body["filename"], "sample.avi")
+            self.assertGreaterEqual(body["frames_processed"], 1)
+            self.assertGreaterEqual(body["frames_sampled"], 1)
+            self.assertIn("frame_results", body)
+            self.assertIn("events", body)
+            self.assertIn("alerts", body)
+            self.assertIn("suspicious_event_count", body)
+            self.assertIn("observations", body["frame_results"][0])
+            self.assertTrue(debug_path.exists())
+            self.assertIsNotNone(cv2.imread(str(debug_path)))
+        finally:
+            if debug_path.exists():
+                debug_path.unlink()
+
+    def test_video_endpoint_rejects_invalid_force_rotate(self):
         response = self.client.post(
             "/api/v1/analyze/video",
-            files={"video": ("sample.avi", video_bytes, "video/x-msvideo")},
-            data={
-                "sample_every_n_frames": "1",
-                "max_frames": "4",
-                "include_frame_results": "true",
-            },
+            files={"video": ("fake.mp4", b"not-a-video", "video/mp4")},
+            data={"force_rotate": "sideways"},
         )
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["filename"], "sample.avi")
-        self.assertGreaterEqual(body["frames_processed"], 1)
-        self.assertGreaterEqual(body["frames_sampled"], 1)
-        self.assertIn("frame_results", body)
-        self.assertIn("events", body)
-        self.assertIn("alerts", body)
-        self.assertIn("suspicious_event_count", body)
-        self.assertIn("observations", body["frame_results"][0])
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("force_rotate", response.json()["detail"])
+
+    def test_video_frame_normalization_rotates_flips_and_preserves_aspect_ratio(self):
+        frame = np.zeros((4, 8, 3), dtype=np.uint8)
+        frame[:, 0] = (0, 0, 255)
+
+        resized = AnalysisService._normalize_video_frame(
+            frame=frame,
+            metadata_rotation="none",
+            force_rotate="none",
+            camera_mirrored=False,
+            max_width=4,
+        )
+        self.assertEqual(resized.shape[:2], (2, 4))
+
+        rotated = AnalysisService._normalize_video_frame(
+            frame=frame,
+            metadata_rotation="cw90",
+            force_rotate="none",
+            camera_mirrored=False,
+            max_width=8,
+        )
+        self.assertEqual(rotated.shape[:2], (8, 4))
+
+        mirrored = AnalysisService._normalize_video_frame(
+            frame=frame,
+            metadata_rotation="none",
+            force_rotate="none",
+            camera_mirrored=True,
+            max_width=8,
+        )
+        self.assertTrue(np.all(mirrored[:, -1, 2] == 255))
 
     def test_video_endpoint_can_skip_landmarks(self):
         try:

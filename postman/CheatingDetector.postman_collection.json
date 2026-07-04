@@ -358,6 +358,36 @@
               "key": "include_landmarks",
               "type": "text",
               "value": "{{videoIncludeLandmarks}}"
+            },
+            {
+              "key": "inference_max_width",
+              "type": "text",
+              "value": "640"
+            },
+            {
+              "key": "include_frame_results",
+              "type": "text",
+              "value": "false"
+            },
+            {
+              "key": "max_alerts",
+              "type": "text",
+              "value": "3"
+            },
+            {
+              "key": "camera_mirrored",
+              "type": "text",
+              "value": "false"
+            },
+            {
+              "key": "force_rotate",
+              "type": "text",
+              "value": "none"
+            },
+            {
+              "key": "save_debug_frame",
+              "type": "text",
+              "value": "true"
             }
           ]
         },

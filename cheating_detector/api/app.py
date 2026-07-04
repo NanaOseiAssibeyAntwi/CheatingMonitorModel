@@ -119,6 +119,9 @@ async def analyze_video(
     inference_max_width: int = Form(default=640),
     include_frame_results: bool = Form(default=False),
     max_alerts: int = Form(default=3),
+    camera_mirrored: bool = Form(default=False),
+    force_rotate: str = Form(default="none"),
+    save_debug_frame: bool = Form(default=True),
 ):
     try:
         return service.analyze_video_bytes(
@@ -133,6 +136,9 @@ async def analyze_video(
             inference_max_width=inference_max_width,
             include_frame_results=include_frame_results,
             max_alerts=max_alerts,
+            camera_mirrored=camera_mirrored,
+            force_rotate=force_rotate,
+            save_debug_frame=save_debug_frame,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

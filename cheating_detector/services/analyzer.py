@@ -25,6 +25,8 @@ class AnalysisService:
     BLINK_LOW = 5.0
     BLINK_HIGH = 30.0
     MOUTH_OPEN_THRESHOLD = 0.24
+    ALLOWED_FORCE_ROTATIONS = {"none", "cw90", "ccw90", "180"}
+    DEBUG_FRAME_PATH = Path("debug_frames") / "last_frame_seen_by_model.jpg"
     DARK_FRAME_BRIGHTNESS = 35.0
     LOW_CONTRAST_THRESHOLD = 12.0
     TIMESTAMP_FPS_FALLBACK = 30.0
@@ -106,6 +108,161 @@ class AnalysisService:
         return cv2.resize(
             frame, (max_width, resized_h), interpolation=cv2.INTER_AREA
         )
+
+    @classmethod
+    def _validate_force_rotate(cls, force_rotate: str | None) -> str:
+        value = (force_rotate or "none").strip().lower()
+        if value not in cls.ALLOWED_FORCE_ROTATIONS:
+            allowed_values = ", ".join(sorted(cls.ALLOWED_FORCE_ROTATIONS))
+            raise ValueError(f"force_rotate must be one of: {allowed_values}.")
+        return value
+
+    @staticmethod
+    def _rotation_from_degrees(degrees: int) -> str:
+        normalized_degrees = degrees % 360
+        if normalized_degrees == 90:
+            return "cw90"
+        if normalized_degrees == 180:
+            return "180"
+        if normalized_degrees == 270:
+            return "ccw90"
+        return "none"
+
+    @classmethod
+    def _capture_metadata_rotation(cls, capture) -> str:
+        orientation_prop = getattr(cv2, "CAP_PROP_ORIENTATION_META", None)
+        if orientation_prop is None:
+            return "none"
+
+        try:
+            raw_degrees = float(capture.get(orientation_prop) or 0.0)
+        except cv2.error:
+            return "none"
+
+        return cls._rotation_from_degrees(int(round(raw_degrees)))
+
+    @staticmethod
+    def _disable_capture_auto_orientation(capture) -> bool:
+        auto_orientation_prop = getattr(cv2, "CAP_PROP_ORIENTATION_AUTO", None)
+        if auto_orientation_prop is None:
+            return False
+
+        try:
+            return bool(capture.set(auto_orientation_prop, 0))
+        except cv2.error:
+            return False
+
+    @staticmethod
+    def _capture_auto_orientation_enabled(capture) -> bool:
+        auto_orientation_prop = getattr(cv2, "CAP_PROP_ORIENTATION_AUTO", None)
+        if auto_orientation_prop is None:
+            return False
+
+        try:
+            return bool(capture.get(auto_orientation_prop))
+        except cv2.error:
+            return False
+
+    @staticmethod
+    def _rotate_frame(frame, rotation: str):
+        if rotation == "cw90":
+            return cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+        if rotation == "ccw90":
+            return cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        if rotation == "180":
+            return cv2.rotate(frame, cv2.ROTATE_180)
+        return frame
+
+    @classmethod
+    def _normalize_video_frame(
+        cls,
+        frame,
+        metadata_rotation: str,
+        force_rotate: str,
+        camera_mirrored: bool,
+        max_width: int,
+    ):
+        normalized = cls._rotate_frame(frame, metadata_rotation)
+        normalized = cls._rotate_frame(normalized, force_rotate)
+        if camera_mirrored:
+            normalized = cv2.flip(normalized, 1)
+        return cls._resize_for_inference(normalized, max_width=max_width)
+
+    @classmethod
+    def _normalize_video_to_temp_file(
+        cls,
+        source_path: str,
+        fps: float,
+        force_rotate: str,
+        camera_mirrored: bool,
+        inference_max_width: int,
+    ) -> tuple[str, int]:
+        capture = cv2.VideoCapture(source_path)
+        if not capture.isOpened():
+            raise ValueError("Uploaded file is not a valid video.")
+
+        normalized_path = None
+        writer = None
+        frames_written = 0
+        metadata_rotation = cls._capture_metadata_rotation(capture)
+        if not cls._disable_capture_auto_orientation(capture):
+            if cls._capture_auto_orientation_enabled(capture):
+                metadata_rotation = "none"
+
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".avi") as temp_file:
+                normalized_path = temp_file.name
+
+            writer_fps = fps if fps > 0 else cls.TIMESTAMP_FPS_FALLBACK
+            while True:
+                success, frame = capture.read()
+                if not success:
+                    break
+
+                normalized_frame = cls._normalize_video_frame(
+                    frame=frame,
+                    metadata_rotation=metadata_rotation,
+                    force_rotate=force_rotate,
+                    camera_mirrored=camera_mirrored,
+                    max_width=inference_max_width,
+                )
+
+                if writer is None:
+                    height, width = normalized_frame.shape[:2]
+                    writer = cv2.VideoWriter(
+                        normalized_path,
+                        cv2.VideoWriter_fourcc(*"MJPG"),
+                        writer_fps,
+                        (width, height),
+                    )
+                    if not writer.isOpened():
+                        raise ValueError(
+                            "Could not normalize uploaded video for analysis."
+                        )
+
+                writer.write(normalized_frame)
+                frames_written += 1
+
+            if frames_written < 1:
+                raise ValueError("Could not read any frames from the uploaded video.")
+
+            return normalized_path, frames_written
+        except Exception:
+            if normalized_path and os.path.exists(normalized_path):
+                os.unlink(normalized_path)
+            raise
+        finally:
+            capture.release()
+            if writer is not None:
+                writer.release()
+
+    @classmethod
+    def _save_debug_frame(cls, frame) -> None:
+        try:
+            cls.DEBUG_FRAME_PATH.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(cls.DEBUG_FRAME_PATH), frame)
+        except (OSError, cv2.error):
+            pass
 
     @classmethod
     def _severity(cls, value: float, threshold: float):
@@ -824,8 +981,12 @@ class AnalysisService:
         inference_max_width: int = 640,
         include_frame_results: bool = False,
         max_alerts: int = 3,
+        camera_mirrored: bool = False,
+        force_rotate: str = "none",
+        save_debug_frame: bool = True,
     ) -> dict:
         self._validate_classifier_inputs(classifier_output, confidence)
+        force_rotate = self._validate_force_rotate(force_rotate)
         if sample_every_n_frames < 1:
             raise ValueError("sample_every_n_frames must be at least 1.")
         if max_frames < 1:
@@ -837,21 +998,44 @@ class AnalysisService:
 
         suffix = Path(filename).suffix or ".mp4"
         temp_path = None
+        normalized_temp_path = None
         try:
             with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
                 temp_file.write(video_bytes)
                 temp_path = temp_file.name
 
-            capture = cv2.VideoCapture(temp_path)
-            if not capture.isOpened():
+            source_capture = cv2.VideoCapture(temp_path)
+            if not source_capture.isOpened():
+                source_capture.release()
                 raise ValueError("Uploaded file is not a valid video.")
+            try:
+                raw_fps = float(source_capture.get(cv2.CAP_PROP_FPS) or 0.0)
+                source_total_frames = int(
+                    source_capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+                )
+            finally:
+                source_capture.release()
 
-            raw_fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+            normalized_temp_path, normalized_frame_count = self._normalize_video_to_temp_file(
+                source_path=temp_path,
+                fps=raw_fps,
+                force_rotate=force_rotate,
+                camera_mirrored=camera_mirrored,
+                inference_max_width=inference_max_width,
+            )
+
+            capture = cv2.VideoCapture(normalized_temp_path)
+            if not capture.isOpened():
+                capture.release()
+                raise ValueError("Could not open normalized video for analysis.")
+
             fps = round(raw_fps, 2) if raw_fps > 0 else 0.0
             timestamp_fps = raw_fps if raw_fps > 0 else self.TIMESTAMP_FPS_FALLBACK
             timestamp_source = "video_fps" if raw_fps > 0 else "estimated_30fps"
 
-            total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            total_frames = normalized_frame_count or int(
+                capture.get(cv2.CAP_PROP_FRAME_COUNT) or source_total_frames
+            )
             duration_seconds = (
                 round(total_frames / raw_fps, 2) if raw_fps > 0 and total_frames > 0 else 0.0
             )
@@ -886,6 +1070,7 @@ class AnalysisService:
             frames_sampled = 0
             last_timestamp_seconds = 0.0
             sample_index_cursor = 0
+            debug_frame_saved = False
 
             try:
                 while True:
@@ -923,6 +1108,10 @@ class AnalysisService:
                     inference_frame = self._resize_for_inference(
                         frame, max_width=inference_max_width
                     )
+                    if save_debug_frame and not debug_frame_saved:
+                        self._save_debug_frame(inference_frame)
+                        debug_frame_saved = True
+
                     gray = cv2.cvtColor(inference_frame, cv2.COLOR_BGR2GRAY)
                     frame_brightness = float(np.mean(gray))
                     frame_contrast = float(np.std(gray))
@@ -1057,6 +1246,8 @@ class AnalysisService:
         finally:
             if temp_path and os.path.exists(temp_path):
                 os.unlink(temp_path)
+            if normalized_temp_path and os.path.exists(normalized_temp_path):
+                os.unlink(normalized_temp_path)
 
     @staticmethod
     def summarize_video_analysis(

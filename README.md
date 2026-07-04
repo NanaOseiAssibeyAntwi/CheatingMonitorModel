@@ -81,6 +81,8 @@ Notes:
 - `Analyze Video` supports `inference_max_width` (default `640`) so you can control speed/accuracy tradeoff
 - `Analyze Video` supports `include_frame_results=true|false` (default `false`) so you can keep payloads minimal
 - `Analyze Video` supports `max_alerts` (default `3`) to limit how many incident messages come back per request
+- `Analyze Video` normalizes uploaded frames before inference using video rotation metadata, optional `camera_mirrored`, optional `force_rotate`, and an aspect-preserving `inference_max_width`
+- `Analyze Video` saves the first normalized frame seen by the model to `debug_frames/last_frame_seen_by_model.jpg` by default; set `save_debug_frame=false` to disable it
 - If you deploy to Vercel later, just change `baseUrl` in the Postman environment to your deployed URL
 
 ## Main Endpoints
@@ -123,7 +125,10 @@ curl -X POST http://127.0.0.1:8000/api/v1/analyze/video \
   -F "include_landmarks=false" \
   -F "inference_max_width=640" \
   -F "include_frame_results=false" \
-  -F "max_alerts=3"
+  -F "max_alerts=3" \
+  -F "camera_mirrored=false" \
+  -F "force_rotate=none" \
+  -F "save_debug_frame=true"
 ```
 
 Analyze a video summary:
