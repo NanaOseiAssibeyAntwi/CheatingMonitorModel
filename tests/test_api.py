@@ -533,6 +533,82 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(events[0]["label"], "CAUTION")
         self.assertEqual(service._resolve_final_label(frame_results, events), "CAUTION")
 
+    def test_sustained_normal_directional_signal_becomes_caution(self):
+        service = AnalysisService()
+        frame_results = [
+            {
+                "frame_index": 0,
+                "timestamp_seconds": 0.0,
+                "sample_window_seconds": 2.1,
+                "label": "NORMAL",
+                "score": 15,
+                "signals": [
+                    {
+                        "code": "head_pitch_up",
+                        "severity": "medium",
+                        "message": "Head tilted up.",
+                        "value": -18.0,
+                    }
+                ],
+            },
+            {
+                "frame_index": 63,
+                "timestamp_seconds": 2.1,
+                "sample_window_seconds": 1.0,
+                "label": "NORMAL",
+                "score": 0,
+                "signals": [],
+            },
+        ]
+        events = service._build_events(frame_results)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["signal_code"], "head_pitch_up")
+        self.assertEqual(events[0]["label"], "CAUTION")
+        self.assertEqual(service._resolve_final_label(frame_results, events), "CAUTION")
+
+    def test_long_normal_directional_signal_escalates_to_suspicious_alert(self):
+        service = AnalysisService()
+        frame_results = [
+            {
+                "frame_index": 0,
+                "timestamp_seconds": 0.0,
+                "sample_window_seconds": 2.1,
+                "label": "NORMAL",
+                "score": 15,
+                "signals": [
+                    {
+                        "code": "head_pitch_up",
+                        "severity": "medium",
+                        "message": "Head tilted up.",
+                        "value": -18.0,
+                    }
+                ],
+            },
+            {
+                "frame_index": 63,
+                "timestamp_seconds": 2.1,
+                "sample_window_seconds": 2.1,
+                "label": "NORMAL",
+                "score": 15,
+                "signals": [
+                    {
+                        "code": "head_pitch_up",
+                        "severity": "medium",
+                        "message": "Head tilted up.",
+                        "value": -18.0,
+                    }
+                ],
+            },
+        ]
+        events = service._build_events(frame_results)
+        alerts = service._build_alerts(events)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["signal_code"], "head_pitch_up")
+        self.assertEqual(events[0]["label"], "SUSPICIOUS")
+        self.assertEqual(service._resolve_final_label(frame_results, events), "SUSPICIOUS")
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["signal_code"], "head_pitch_up")
+
     def test_normal_blink_signal_does_not_create_video_event(self):
         service = AnalysisService()
         frame_results = [

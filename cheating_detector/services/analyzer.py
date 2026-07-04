@@ -538,6 +538,7 @@ class AnalysisService:
             signal
             for signal in frame_signals
             if (signal.get("code") or "") in cls.NON_SCORE_EVENT_SIGNALS
+            or cls._signal_uses_directional_timing(signal.get("code"))
         ]
 
     @staticmethod
