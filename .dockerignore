@@ -1,0 +1,9 @@
+.git/
+.agents/
+.codex/
+venv/
+__pycache__/
+*.pyc
+debug_frames/
+staging/myApp/node_modules/
+staging/myApp/.expo/
