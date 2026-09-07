@@ -18,8 +18,7 @@ class SuspicionScorer:
     PITCH_DOWN_THRESHOLD = 10.0
     PITCH_UP_THRESHOLD = 16.0
     ROLL_THRESHOLD = 16.0
-    BLINK_LOW = 5.0
-    BLINK_HIGH = 30.0
+    BLINK_HIGH = 45.0
 
     def __init__(self):
         self._history = deque(maxlen=self.WINDOW_SIZE)
@@ -39,7 +38,7 @@ class SuspicionScorer:
         if abs(features.get("head_roll", 0.0)) > self.ROLL_THRESHOLD:
             score += 0.10
         blink_rate = features.get("blink_rate", 0.0)
-        if blink_rate > 0 and (blink_rate < self.BLINK_LOW or blink_rate > self.BLINK_HIGH):
+        if blink_rate > self.BLINK_HIGH:
             score += 0.10
         return min(score, 1.0)
 

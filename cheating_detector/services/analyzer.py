@@ -16,14 +16,14 @@ from cheating_detector.settings import DATASET_DIR
 
 
 class AnalysisService:
+    NO_FACE_SCORE = 100
     GAZE_SIDE_THRESHOLD = 0.32
     GAZE_VERTICAL_THRESHOLD = 0.32
     HEAD_YAW_THRESHOLD = 12.0
     HEAD_PITCH_DOWN_THRESHOLD = 10.0
     HEAD_PITCH_UP_THRESHOLD = 16.0
     HEAD_ROLL_THRESHOLD = 14.0
-    BLINK_LOW = 5.0
-    BLINK_HIGH = 30.0
+    BLINK_HIGH = 45.0
     MOUTH_OPEN_THRESHOLD = 0.24
     ALLOWED_FORCE_ROTATIONS = {"none", "cw90", "ccw90", "180"}
     DEBUG_FRAME_PATH = Path("debug_frames") / "last_frame_seen_by_model.jpg"
@@ -374,7 +374,7 @@ class AnalysisService:
         mouth_mar = features.get("mouth_mar")
 
         if abs(gaze_x) > cls.GAZE_SIDE_THRESHOLD:
-            direction = "right" if gaze_x > 0 else "left"
+            direction = "left" if gaze_x > 0 else "right"
             signals.append(
                 cls._signal(
                     code=f"gaze_side_{direction}",
@@ -400,7 +400,7 @@ class AnalysisService:
             )
 
         if abs(head_yaw) > cls.HEAD_YAW_THRESHOLD:
-            direction = "right" if head_yaw > 0 else "left"
+            direction = "left" if head_yaw > 0 else "right"
             signals.append(
                 cls._signal(
                     code=f"head_turn_{direction}",
@@ -448,18 +448,7 @@ class AnalysisService:
                 )
             )
 
-        if 0 < blink_rate < cls.BLINK_LOW:
-            signals.append(
-                cls._signal(
-                    code="blink_low",
-                    category="eyes",
-                    severity="low",
-                    value=round(blink_rate, 2),
-                    threshold=cls.BLINK_LOW,
-                    message="Blink rate is unusually low.",
-                )
-            )
-        elif blink_rate > cls.BLINK_HIGH:
+        if blink_rate > cls.BLINK_HIGH:
             signals.append(
                 cls._signal(
                     code="blink_high",
@@ -919,7 +908,7 @@ class AnalysisService:
                 "face_count": face_count,
                 "session_id": session_id,
                 "features": None,
-                "score": None,
+                "score": self.NO_FACE_SCORE,
                 "label": "NO_FACE",
                 "label_color": [220, 0, 0],
                 "observations": self._frame_observations(
@@ -1157,7 +1146,7 @@ class AnalysisService:
                         )
                     else:
                         features = None
-                        score = None
+                        score = self.NO_FACE_SCORE
                         label = "NO_FACE"
                         colour = (220, 0, 0)
                         detected = False

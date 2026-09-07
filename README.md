@@ -1,102 +1,254 @@
 # CheatingDetector API
 
-This project now has a package-based structure plus a FastAPI app that can be deployed to Render or Vercel.
+AI-powered computer vision backend for detecting suspicious exam behavior. This project provides real-time analysis of facial features, gaze direction, head pose, and behavioral patterns to generate suspicion scores and alerts.
 
-## Structure
+## 📋 Overview
 
-- `cheating_detector/core`: feature extraction, scoring, MediaPipe face mesh, HUD, and data collection.
-- `cheating_detector/services`: reusable orchestration and in-memory session handling.
-- `cheating_detector/api`: FastAPI app and request/response schemas.
-- `api/index.py`: Vercel entrypoint.
-- `render.yaml`: Render Blueprint service configuration.
+The CheatingDetector is the analysis engine of the Chetect system. It uses MediaPipe for facial recognition and OpenCV for computer vision processing to extract behavioral features and compute temporal suspicion scores.
 
-## Local API Run
+### Key Features
+
+- 🎥 **Real-Time Face Detection**: MediaPipe-based facial landmark detection
+- 👁️ **Gaze Tracking**: Eye gaze direction analysis
+- 🔄 **Head Pose Estimation**: Head movement and orientation tracking
+- 👀 **Blink Detection**: Eyeblink frequency and pattern analysis
+- 📊 **Feature Extraction**: Real-time behavioral feature computation
+- ⏱️ **Temporal Scoring**: Time-series suspicion analysis with ML-based scoring
+- 📡 **REST API**: FastAPI endpoints for model inference
+- 🎬 **Video Processing**: Frame and video chunk analysis
+- 💾 **Data Collection**: Training data collection mode
+
+## 📁 Project Structure
+
+```
+CheatingDetector/
+├── cheating_detector/           # Main package
+│   ├── api/                     # FastAPI application
+│   │   ├── app.py              # Main application
+│   │   └── schemas.py          # Request/response schemas
+│   ├── core/                    # Core functionality
+│   │   ├── face_mesh_renderer.py   # Face mesh rendering
+│   │   ├── feature_extractor.py    # Feature extraction
+│   │   ├── hud.py              # Heads-up display overlay
+│   │   ├── data_collector.py    # Data collection utilities
+│   │   └── suspicion_scorer.py  # Scoring algorithm
+│   ├── services/                # Orchestration layer
+│   └── settings.py              # Configuration
+├── api/index.py                 # Vercel serverless entrypoint
+├── tests/                       # Unit tests
+├── dataset/                     # Sample datasets
+├── debug_frames/                # Debug frame storage
+├── postman/                     # API testing collection
+├── requirements.txt             # Production dependencies
+├── requirements-dev.txt         # Development dependencies
+└── README.md                    # This file
+```
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+- Python 3.10+
+- pip or conda
+
+### Installation & Setup
 
 ```bash
+# Navigate to project directory
+cd CheatingDetector
+
+# Create virtual environment
+python -m venv venv
+
+# Activate virtual environment
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# Windows CMD:
+venv\Scripts\activate
+# Unix/macOS:
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### Running the API
+
+```bash
+# Basic run (development)
 uvicorn cheating_detector.api.app:app --reload
+
+# With custom host and port
+uvicorn cheating_detector.api.app:app --reload --host 0.0.0.0 --port 8000
+
+# Production mode
+uvicorn cheating_detector.api.app:app --host 0.0.0.0 --port 8000 --workers 4
 ```
 
-Open:
+**Access the API:**
+- **Swagger UI**: http://localhost:8000/docs
+- **ReDoc**: http://localhost:8000/redoc
+- **Health Check**: http://localhost:8000/health
 
-- `/docs` for Swagger UI
-- `/health` for a health check
-
-## Local Webcam Run (Real-Time)
+### Running Webcam Face Detection
 
 ```bash
+# Real-time face detection (press Q to quit)
 python faceDetector.py
-```
 
-This opens an OpenCV camera window named `FYPGuard` so you can test behavior live.
-Press `Q` to quit.
-
-Data-collection mode:
-
-```bash
+# With data collection mode
 python faceDetector.py --collect
 ```
 
-## Run Tests
+## 🔧 API Endpoints
 
+### Health & Status
 ```bash
-python -m unittest discover -s tests -v
+GET /health
 ```
 
-If you want a clean environment for both runtime and testing:
+### Frame Analysis
+```bash
+POST /analyze/frame
+Content-Type: multipart/form-data
+- frame: Image file
+- session_id: Session identifier
+```
 
+### Video Chunk Processing
+```bash
+POST /analyze/video-chunk
+Content-Type: multipart/form-data
+- video: Video file chunk
+- session_id: Session identifier
+```
+
+### Sessions
+```bash
+POST /api/v1/sessions                           # Create session
+DELETE /api/v1/sessions/{session_id}            # Delete session
+POST /api/v1/sessions/{session_id}/reset        # Reset session
+```
+
+### Analysis
+```bash
+POST /api/v1/analyze/image                      # Analyze image
+POST /api/v1/analyze/video                      # Analyze video
+POST /api/v1/analyze/video/summary              # Video summary
+POST /api/v1/analyze/landmarks                  # Analyze landmarks
+POST /api/v1/score                              # Score features
+```
+
+### Datasets
+```bash
+GET /api/v1/datasets                            # List datasets
+GET /api/v1/datasets/{filename}                 # Download dataset
+```
+
+## 🧪 Testing
+
+### Run Tests
+```bash
+# Using unittest
+python -m unittest discover -s tests -v
+
+# Or with pytest
+pytest tests/ -v
+```
+
+### Postman Testing
+
+Import these files into Postman:
+- `postman/CheatingDetector.postman_collection.json`
+- `postman/CheatingDetector.local.postman_environment.json`
+
+**Recommended order:**
+1. Health
+2. Create Session
+3. Analyze Image
+4. Analyze Video
+5. Delete Session
+
+**Notes:**
+- Start API with `uvicorn cheating_detector.api.app:app --reload`
+- Create Session automatically stores `sessionId`
+- For image/video analysis, manually choose files in Postman form-data
+- `Analyze Video` supports `include_landmarks=true|false`
+- `Analyze Video` supports `inference_max_width` (default 640)
+- Normalizes frames using video rotation metadata
+
+## 🐳 Docker
+
+```bash
+# Build image
+docker build -t cheating-detector:latest .
+
+# Run container
+docker run -p 8000:8000 cheating-detector:latest
+```
+
+## 🚢 Deployment
+
+### Render
+```bash
+render deploy
+# Uses render.yaml configuration
+```
+
+### Vercel (Serverless)
+```bash
+npm i -g vercel
+vercel deploy
+# Uses api/index.py as entrypoint
+```
+
+## 📊 Configuration
+
+### Environment Variables
+```bash
+API_HOST=0.0.0.0
+API_PORT=8000
+MODEL_CONFIDENCE_THRESHOLD=0.5
+SUSPICION_THRESHOLD=0.6
+LOG_LEVEL=INFO
+```
+
+### Installation with Dev Dependencies
 ```bash
 pip install -r requirements-dev.txt
 ```
 
-## Postman Testing
+## 📚 Key Modules
 
-Import these files into Postman:
+- **`cheating_detector.core.face_mesh_renderer`**: Renders facial landmarks and overlays
+- **`cheating_detector.core.feature_extractor`**: Extracts behavioral features
+- **`cheating_detector.core.suspicion_scorer`**: Computes suspicion scores
+- **`cheating_detector.services`**: High-level orchestration
 
-- `postman/CheatingDetector.postman_collection.json`
-- `postman/CheatingDetector.local.postman_environment.json`
+## 🔄 Integration
 
-Recommended order inside the collection:
+Used by **ChetectWebsocket** for real-time analysis:
+```
+myApp (client)
+  ↓ (WebSocket)
+ChetectWebsocket (gateway, port 8001)
+  ↓ (HTTP multipart)
+CheatingDetector (API, port 8000)
+```
 
-1. `Root`
-2. `Health`
-3. `Create Session`
-4. `Reset Session`
-5. `Score Features`
-6. `Analyze Landmarks`
-7. `Analyze Image`
-8. `Analyze Video`
-9. `Analyze Video Summary`
-10. `List Datasets`
-11. `Download Dataset`
-12. `Delete Session`
+## 📝 License
 
-Notes:
+[Add your license information here]
 
-- Run your API first with `uvicorn cheating_detector.api.app:app --reload`
-- `Create Session` automatically stores `sessionId`
-- `List Datasets` automatically stores the first CSV filename in `datasetFilename`
-- For `Analyze Image`, you must manually choose a real image file in the Postman form-data body before sending
-- For `Analyze Video`, you must manually choose a video file in the Postman form-data body before sending
-- `Analyze Video` supports `include_landmarks=true|false` (default is `false`) so responses stay fast by default
-- `Analyze Video` supports `inference_max_width` (default `640`) so you can control speed/accuracy tradeoff
-- `Analyze Video` supports `include_frame_results=true|false` (default `false`) so you can keep payloads minimal
-- `Analyze Video` supports `max_alerts` (default `3`) to limit how many incident messages come back per request
-- `Analyze Video` normalizes uploaded frames before inference using video rotation metadata, optional `camera_mirrored`, optional `force_rotate`, and an aspect-preserving `inference_max_width`
-- `Analyze Video` saves the first normalized frame seen by the model to `debug_frames/last_frame_seen_by_model.jpg` by default; set `save_debug_frame=false` to disable it
-- If you deploy to Vercel later, just change `baseUrl` in the Postman environment to your deployed URL
+## 👥 Contributors
 
-## Main Endpoints
+Developed as part of the Chetect final year project at KNUST
 
-- `POST /api/v1/sessions`
-- `DELETE /api/v1/sessions/{session_id}`
-- `POST /api/v1/sessions/{session_id}/reset`
-- `POST /api/v1/analyze/image`
-- `POST /api/v1/analyze/video`
-- `POST /api/v1/analyze/video/summary`
-- `POST /api/v1/analyze/landmarks`
-- `POST /api/v1/score`
-- `GET /api/v1/datasets`
-- `GET /api/v1/datasets/{filename}`
+## 🔗 Related Projects
+
+- **myApp**: React Native mobile application
+- **ChetectWebsocket**: Real-time WebSocket gateway
+- **Chetect**: Main project documentation
 
 ## Example Requests
 
